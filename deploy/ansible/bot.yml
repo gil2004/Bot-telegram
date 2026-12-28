@@ -1,0 +1,56 @@
+# Playbook do segundo cérebro.
+# Só mexe no que é do bot: utilizador, pasta e serviço.
+# A base do servidor (SSH, ufw, atualizações, k3s) é do futebol-gitops.
+
+- name: Segundo cérebro - bot do Telegram
+  hosts: vps
+  become: true
+
+  vars:
+    bot_user: bot
+    bot_home: /home/bot
+    bot_repo: https://github.com/gil2004/Bot-telegram.git
+    bot_dir: "{{ bot_home }}/segundo-cerebro"
+    uv_bin: "{{ bot_home }}/.local/bin/uv"
+
+  tasks:
+    - name: Criar o utilizador bot (sem password e sem sudo)
+      ansible.builtin.user:
+        name: "{{ bot_user }}"
+        comment: Segundo cérebro - bot do Telegram
+        shell: /bin/bash
+        create_home: true
+        home: "{{ bot_home }}"
+
+    - name: Instalar git e acl
+      ansible.builtin.apt:
+        name:
+          - git
+          - acl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Instalar o uv para o utilizador bot
+      ansible.builtin.shell:
+        cmd: set -o pipefail && curl -LsSf https://astral.sh/uv/install.sh | sh
+        executable: /bin/bash
+        creates: "{{ uv_bin }}"
+      environment:
+        UV_NO_MODIFY_PATH: "1"
+      become_user: "{{ bot_user }}"
+
+    - name: Clonar ou atualizar o código do bot
+      ansible.builtin.git:
+        repo: "{{ bot_repo }}"
+        dest: "{{ bot_dir }}"
+        version: main
+      become_user: "{{ bot_user }}"
+
+    - name: Instalar as dependências com o uv.lock
+      ansible.builtin.command:
+        cmd: "{{ uv_bin }} sync --frozen"
+        chdir: "{{ bot_dir }}"
+      become_user: "{{ bot_user }}"
+      register: uv_sync
+      changed_when: "'Installed' in uv_sync.stderr or 'Uninstalled' in uv_sync.stderr"
